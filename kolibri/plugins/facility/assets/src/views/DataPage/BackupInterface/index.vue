@@ -332,7 +332,7 @@
     },
     $trs: {
       backupData: {
-        message: 'Backup Volatile Data',
+        message: 'Backup Operating System',
         context:
           'Option to schedule a recurring backup of data changes.',
       },
