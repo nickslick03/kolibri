@@ -80,7 +80,7 @@
                   appearance="raised-button"
                   :text="$tr('backup')"
                   :disabled="isBackingUp"
-                  @click=""
+                  @click="runBackup()"
                 />
               </KButtonGroup>
             </td>
@@ -132,6 +132,7 @@
   import { TaskStatuses } from 'kolibri-common/utils/syncTaskUtils';
   import { syncPageNames } from 'kolibri-common/components/SyncSchedule/constants';
   import ScheduleBackupModal from 'kolibri-common/components/backupComponentSet/ScheduleBackupModal';
+  import BackupResource from 'kolibri-common/apiResources/BackupResource';
 
 
   const Modals = Object.freeze({
@@ -329,6 +330,33 @@
         this.closeModal();
         console.log('Scheduled');
       },
+      runBackup() {
+        if (!this.facility || !this.facility.id) {
+          return;
+        }
+        // Close any open modal and trigger the server-side run-backup endpoint.
+        this.closeModal();
+        BackupResource.runBackup(this.facility.id)
+          .then(response => {
+            // Resource wrappers / HTTP clients may return the job id in several shapes.
+            // Try a few common locations: top-level job_id or id, or inside response.data.
+            let jobId = null;
+            if (response) {
+              if (response.job_id) {
+                jobId = response.job_id;
+              } else if (response.id) {
+                jobId = response.id;
+              } else if (response.data) {
+                jobId = response.data.job_id || response.data.id || null;
+              }
+            }
+            // Fallback: pass the whole response if no id located; the handler should cope.
+            this.handlebackupFacilitySuccess(jobId || response);
+          })
+          .catch(() => {
+            this.handlebackupFacilityFailure();
+          });
+      }
     },
     $trs: {
       backupData: {

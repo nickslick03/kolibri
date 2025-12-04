@@ -100,6 +100,7 @@
   import { TaskStatuses, TaskTypes } from 'kolibri-common/utils/syncTaskUtils';
   import { KDP_ID, oneHour, oneDay, oneWeek, twoWeeks, oneMonth } from '../SyncSchedule/constants';
   import TaskResource from 'kolibri/apiResources/TaskResource';
+  import BackupResource from 'kolibri-common/apiResources/BackupResource';
 
   const today = new Date();
   const daysOfWeek = [];
@@ -287,11 +288,23 @@
       },
       handleSubmit() {
         const daysOfWeek = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-        const interval = this.selectArray.find((item) => item.value === this.selectedItem.value);
-        const day = daysOfWeek[this.selectedDay.value];
-        const time = this.selectedTime.hours + ":" + this.selectedTime.minutes;
-        console.log("A backup has been scheduled for: " + interval.label + " on " + day + " at " + time);
-        this.$emit('submit')
+        const selectedInterval = this.selectArray.find(item => item.value === this.selectedItem.value) || {};
+        const interval = selectedInterval.value;
+        const day = this.dayRequired && this.dayIsSet ? daysOfWeek[this.selectedDay.value] : null;
+        const time = this.timeRequired && this.timeIsSet
+          ? `${String(this.selectedTime.hours).padStart(2, '0')}:${String(this.selectedTime.minutes).padStart(2, '0')}`
+          : null;
+
+        // Call the backend endpoint to create the backup schedule. The service daemon
+        // will persist/manage the actual schedule; here we send the requested params.
+        BackupResource.createBackupSchedule(this.facilityId, interval, day, time)
+          .then(() => {
+            this.showSnackbarNotification('backupAdded');
+            this.$emit('submit');
+          })
+          .catch(() => {
+            this.createTaskFailedSnackbar();
+          });
       },
       handleDeleteDevice() {
         this.removeDeviceModal = false;

@@ -11,6 +11,7 @@ from .api import DriveInfoViewSet
 from .api import FreeSpaceView
 from .api import PathPermissionView
 from .api import UserSyncStatusViewSet
+from .api import BackupScheduleView, RunBackupView
 
 router = routers.SimpleRouter()
 router.register(
@@ -28,4 +29,6 @@ urlpatterns = [
     re_path(r"^devicename/", DeviceNameView.as_view(), name="devicename"),
     re_path(r"^devicerestart/", DeviceRestartView.as_view(), name="devicerestart"),
     re_path(r"^pathpermission/", PathPermissionView.as_view(), name="pathpermission"),
+    re_path(r"^create_backup_schedule/", BackupScheduleView.as_view(), name="create_backup_schedule"),
+    re_path(r"^run_backup/", RunBackupView.as_view(), name="run_backup"),
 ]
