@@ -1,5 +1,6 @@
 import logging
 from datetime import timedelta
+import subprocess
 from sys import version_info
 
 from django.conf import settings
@@ -77,6 +78,7 @@ from kolibri.utils.server import restart
 from kolibri.utils.server import STATUS_RUNNING
 from kolibri.utils.system import get_free_space
 from kolibri.utils.time_utils import local_now
+from kolibri.core.tasks.registry import TaskRegistry
 
 
 logger = logging.getLogger(__name__)
@@ -479,3 +481,86 @@ class PathPermissionView(views.APIView):
                 "path": resolve_path(pathname),
             }
         )
+
+
+class BackupScheduleView(views.APIView):
+    """
+    Create (schedule) a backup run for a facility.
+
+    NOTE: This implementation enqueues a TaskRegistry job to trigger a backup
+    but does not yet persist a recurring schedule. You mentioned you'll add
+    persistent schedules separately; this endpoint currently schedules an
+    immediate or delayed job to run the existing backup task.
+    """
+
+    permission_classes = (IsSuperuser,)
+
+    def post(self, request):
+        facility_id = request.data.get("facility")
+        if not facility_id:
+            return Response({"detail": "Missing 'facility' field"}, status=400)
+        # Validate interval (required) and optional day/time parameters
+        interval = request.data.get("interval")
+        day = request.data.get("day")
+        time_of_day = request.data.get("time")
+
+        if interval is None:
+            return Response({"detail": "Missing 'interval' field"}, status=400)
+        try:
+            interval_val = int(interval)
+            if interval_val <= 0:
+                raise ValueError()
+        except Exception:
+            return Response({"detail": "Invalid 'interval' value; must be a positive integer (seconds)"}, status=400)
+
+        # Try to resolve the dataportal sync task used as the backup task
+        try:
+            task = TaskRegistry["kolibri.core.auth.tasks.dataportalsync"]
+        except KeyError:
+            return Response({"detail": "Backup task not available"}, status=500)
+
+        # Enqueue an immediate job. Persistent scheduling (writing to the service daemon)
+        # is outside this endpoint's responsibility. Pass the facility id to the Job
+        # as `facility_id`, and provide the function kwargs via the `kwargs` key
+        # so Job.__init__ receives the expected parameter names.
+        job_kwargs = {
+            "args": ["sync"],
+            "kwargs": {"facility": facility_id, "interval": interval_val},
+            "facility_id": facility_id,
+        }
+        if day is not None:
+            job_kwargs["kwargs"]["day"] = day
+        if time_of_day is not None:
+            job_kwargs["kwargs"]["time"] = time_of_day
+
+        job_id = task.enqueue(**job_kwargs)
+        return Response({"job_id": job_id, "interval": interval_val, "day": day, "time": time_of_day}, status=201)
+
+
+class RunBackupView(views.APIView):
+    """
+    Trigger a one-off immediate backup run for a facility.
+    """
+
+    permission_classes = (IsSuperuser,)
+
+    def post(self, request):
+        facility_id = request.data.get("facility")
+        if not facility_id:
+            return Response({"detail": "Missing 'facility' field"}, status=400)
+
+        try:
+            task = TaskRegistry["kolibri.core.auth.tasks.dataportalsync"]
+        except KeyError:
+            return Response({"detail": "Backup task not available"}, status=500)
+
+        # Enqueue immediate job for this facility. Provide facility_id to the Job
+        # and pass the function kwargs under `kwargs`.
+        job_id = task.enqueue(args=["sync"], kwargs={"facility": facility_id}, facility_id=facility_id)
+        print('backing up!!!!!!!!!!!!!!!!')
+        subprocess.run(["touch", "/tmp/test_kolibri"], check=True)
+        subprocess.run(
+            ["sudo", "systemctl", "start", "kolibri-rpi-clone.service"],
+            check=True
+        )
+        return Response({"job_id": job_id}, status=202)
